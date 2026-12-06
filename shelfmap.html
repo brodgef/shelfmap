@@ -1,0 +1,194 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>ShelfMap — магазин как карта</title><style>
+:root{--bg:#e9e6df;--fl:#f8f6f1;--ui:#fffffff2;--tx:#1d2330;--mu:#778;--ac:#2e7d32;--ln:#0002;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#12151b;--fl:#1b1f27;--ui:#222733f2;--tx:#eef0f4;--mu:#99a;--ac:#5fc96b;--ln:#fff3}}
+:root[data-theme=dark]{--bg:#12151b;--fl:#1b1f27;--ui:#222733f2;--tx:#eef0f4;--mu:#99a;--ac:#5fc96b;--ln:#fff3}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--tx);font:14px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{position:relative}#c{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+.p{position:absolute;background:var(--ui);backdrop-filter:blur(12px);border:1px solid var(--ln);border-radius:14px;box-shadow:0 6px 28px #0002}
+button{font:inherit;color:inherit;background:none;border:1px solid var(--ln);border-radius:10px;padding:7px 12px;cursor:pointer}
+button:hover{background:var(--ln)}button.on,.g{background:var(--ac);color:#fff;border-color:transparent}button:disabled{opacity:.4}
+.in{font:inherit;color:inherit;background:var(--ln);border:0;border-radius:10px;padding:9px 12px;outline:0;box-sizing:border-box}
+#top{top:12px;left:12px;right:12px;display:flex;gap:10px;align-items:center;padding:8px 12px;z-index:5}
+#top b{font-size:17px;white-space:nowrap}#top b i{color:var(--ac);font-style:normal}#q{flex:1;min-width:0}
+#res{position:absolute;top:100%;left:90px;width:min(540px,70%);margin-top:6px;background:var(--ui);border:1px solid var(--ln);border-radius:12px;overflow:hidden;display:none}
+#res div,.r{padding:8px 12px;display:flex;gap:10px;cursor:pointer;align-items:center}#res div:hover{background:var(--ln)}#res span,.r span{flex:1}.m,small{color:var(--mu)}
+#chips{position:absolute;top:72px;left:12px;right:12px;display:flex;gap:6px;flex-wrap:wrap;pointer-events:none}#chips button{pointer-events:auto;background:var(--ui);padding:5px 10px;font-size:13px}
+#crumb{bottom:14px;left:50%;transform:translateX(-50%);padding:8px 16px;white-space:nowrap;max-width:calc(100% - 520px);overflow:hidden}
+#hint{position:absolute;bottom:62px;left:50%;transform:translateX(-50%);color:var(--mu);transition:opacity .6s;white-space:nowrap;pointer-events:none;background:var(--ui);padding:6px 14px;border-radius:10px;border:1px solid var(--ln)}
+#mm{left:12px;bottom:14px;width:220px;height:131px;cursor:pointer}
+#zb{right:12px;bottom:14px;display:flex;flex-direction:column;gap:4px;padding:4px}
+#card,#cart{top:120px;right:12px;width:280px;padding:16px;display:none;max-height:calc(100% - 210px);overflow:auto;box-sizing:border-box}
+.r button{padding:3px 9px}#card label{flex:1}#card input{width:100%;margin-top:3px}
+</style></head><body><canvas id="c"></canvas>
+<div class="p" id="top"><b>Shelf<i>Map</i></b><input class="in" id="q" placeholder="Найти товар или место: молоко, шоколад, B2-1-3…" autocomplete="off"><button id="adm">Режим ритейла</button><button id="cartb">Корзина · 0 · 0 ₽</button><div id="res"></div></div>
+<div id="chips"></div><div id="hint">Колесо — масштаб · перетаскивание — перемещение · клик по отделу или стеллажу — приблизить · по ценнику — в корзину</div>
+<div class="p" id="crumb"></div><canvas class="p" id="mm" width="440" height="262"></canvas>
+<div class="p" id="zb"><button id="zi">＋</button><button id="zo">−</button><button id="zh">⌂</button></div>
+<aside class="p" id="card"></aside><aside class="p" id="cart"></aside>
+<script>
+const $=s=>document.querySelector(s),cv=$('#c'),g=cv.getContext('2d'),mm=$('#mm'),mg=mm.getContext('2d');
+const T='system-ui,"Segoe UI",sans-serif,"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji"';
+// Планограмма: отдел|цвет|значок, затем 4 стеллажа: название|значок|товары через ;
+const D=`Молочные и яйца|#6fb1e0|🥛
+Молоко|🥛|Молоко 3,2%;Молоко 1,5%;Кефир;Ряженка;Сливки
+Сыры|🧀|Гауда;Маасдам;Моцарелла;Творожный;Пармезан
+Йогурты|🥣|Греческий;Клубничный;Персиковый;Питьевой;Творог
+Яйца и масло|🥚|Яйца С1;Яйца С0;🧈Масло 82%;🧈Масло 72%;Сметана
+Выпечка|#e9b36b|🥐
+Хлеб|🍞|Батон;Бородинский;Ржаной;Тостовый;Чиабатта
+Булочки|🥐|Круассан;Сдоба;Слойка;Плюшка;Ватрушка
+Торты|🍰|Наполеон;Медовик;Чизкейк;Эклер;Маффин
+Сушки и крекеры|🥨|Бублики;Сушки;Брецель;Крекер;Сухари
+Овощи и фрукты|#86c97a|🥬
+Фрукты|🍎|🍎Яблоки;🍌Бананы;🍊Апельсины;🍐Груши;🍋Лимоны
+Овощи|🥕|🥕Морковь;🍅Томаты;🥒Огурцы;🥔Картофель;🧅Лук
+Ягоды|🍓|🍓Клубника;🫐Черника;🍇Виноград;🍒Черешня;🥝Киви
+Зелень|🥬|🥬Салат;🌿Укроп;🌿Петрушка;🌶️Перец;🧄Чеснок
+Мясо и рыба|#e58c8c|🥩
+Птица|🍗|Филе бедра;Грудка;Окорочка;Крылья;Фарш
+Говядина и свинина|🥩|Вырезка;Лопатка;Стейк;Рёбра;Фарш
+Рыба|🐟|Сёмга;Форель;Треска;Креветки;Скумбрия
+Колбасы|🌭|Сосиски;Сардельки;Докторская;Салями;Ветчина
+Сладости|#c49be0|🍫
+Шоколад|🍫|Молочный;Тёмный;Белый;С орехами;Пористый
+Конфеты|🍬|Карамель;Трюфели;Мармелад;Леденцы;Драже
+Печенье|🍪|Овсяное;Шоколадное;Сахарное;Вафли;Пряники
+Мороженое|🍨|Пломбир;Эскимо;Рожок;Сорбет;Стаканчик
+Бакалея|#dfc566|🥫
+Крупы|🌾|Гречка;Рис;Овсянка;Пшено;Булгур
+Макароны|🍝|Спагетти;Пенне;Фузилли;Лапша;Ракушки
+Консервы|🥫|Горошек;Кукуруза;Фасоль;Тунец;Шпроты
+Масло и соусы|🫒|Подсолнечное;Оливковое;Кетчуп;Майонез;Соевый
+Напитки|#62cdbf|🥤
+Вода|💧|Негазированная;Газированная;Минеральная;Детская;Спортивная
+Соки|🧃|Яблочный;Апельсиновый;Томатный;Мультифрукт;Вишнёвый
+Газировка|🥤|Кола;Лимонад;Тоник;Тархун;Энергетик
+Чай и кофе|☕|Чёрный чай;Зелёный чай;Кофе зерно;Растворимый;Какао
+Дом и уход|#9fb2e6|🧴
+Химия|🧴|Для посуды;Для стирки;Для стёкол;Для пола;Чистящее
+Гигиена|🧼|Мыло;Шампунь;Зубная паста;Гель для душа;Дезодорант
+Бумага|🧻|Туалетная;Полотенца;Салфетки;Платочки;Пакеты
+Для питомцев|🐾|Корм для кошек;Корм для собак;Лакомства;Наполнитель;Игрушки`;
+const SW=72,SH=112,NS=5,PAD=44,TOP=130,GAP=150,V=['Премиум','Классик','Эконом'],K=[1.35,1,.75];
+const depts=[],P=[],S=[],byId=new Map;let di=-1;
+const hs=s=>{let x=2166136261;for(const c of s)x=Math.imul(x^c.charCodeAt(0),16777619);return x>>>0};
+// Индексация: каждое место на полке = адрес «отдел·стеллаж-полка-место», например B2-1-3
+D.split('\n').forEach(l=>{const a=l.split('|');if(a[1][0]=='#'){di++;depts.push({n:a[0],c:a[1],e:a[2],cabs:[]})}else{
+const d=depts[di],ci=d.cabs.length,c={n:a[0],e:a[1],d,cols:NS,rows:3,s:[[],[],[]]};d.cabs.push(c);
+a[2].split(';').forEach((it,i)=>{const m=it.match(/^(\p{Extended_Pictographic}\uFE0F?)(.*)/u),nm=m?m[2]:it;V.forEach((v,j)=>{const h=hs(nm+v+a[0]),ad='ABCDEFGH'[di]+(ci+1)+'-'+(j+1)+'-'+(i+1);
+P.push(c.s[j][i]={id:P.length,name:nm,sub:v,e:m?m[1]:a[1],d,c,addr:ad,price:Math.round((49+h%350)*K[j]/10)*10-1,stock:h%13?(h>>>4)%40+1:0,hue:h%360,
+k:(nm+' '+v+' '+d.n+' '+a[0]+' '+ad).toLowerCase().replace(/ё/g,'е')})})})}});
+let WW,WH,nid=P.length,selC=null,selS=null;
+const mk=(r,c)=>Array.from({length:r},()=>Array(c).fill(null)),sum=a=>a.reduce((x,y)=>x+y,0),del=p=>delete cart[p.id],esc=s=>s.replace(/[&<>]/g,m=>'&#'+m.charCodeAt(0)+';');
+function setHome(){const z=fitZ(WW+140,WH+140,1);home={x:WW/2,y:WH/2-55/z,z};minZ=z*.8}
+// Авто-раскладка: размеры стеллажей -> размеры отделов -> сетка магазина, всё центрируется и пересчитывается при любой правке
+function layout(){const cw=[],rh=[];
+depts.forEach((d,i)=>{const L=d.L=adm?[...d.cabs,{g:1,cols:4,rows:3}]:d.cabs,a=[0,0],b=[];
+L.forEach((c,k)=>{c.w=c.cols*SW+24;c.h=64+c.rows*SH+16;a[k%2]=Math.max(a[k%2],c.w);b[k>>1]=Math.max(b[k>>1]||0,c.h)});
+d.cw=a;d.rh=b;d.w=PAD*(Math.max(1,Math.min(2,L.length))+1)+(L.length>1?a[0]+a[1]:a[0]);d.h=TOP+PAD*b.length+sum(b);
+cw[i%4]=Math.max(cw[i%4]||0,d.w);rh[i>>2]=Math.max(rh[i>>2]||0,d.h)});
+WW=sum(cw)+GAP*3;WH=sum(rh)+GAP;P.length=S.length=0;byId.clear();
+depts.forEach((d,i)=>{const c0=i%4,r0=i>>2;d.x=sum(cw.slice(0,c0))+GAP*c0+(cw[c0]-d.w)/2;d.y=sum(rh.slice(0,r0))+GAP*r0+(rh[r0]-d.h)/2;
+d.L.forEach((c,k)=>{const q=k%2,w=k>>1;c.d=d;c.x=d.x+PAD+(q?d.cw[0]+PAD:0)+(d.cw[q]-c.w)/2;c.y=d.y+TOP+sum(d.rh.slice(0,w))+PAD*w;if(c.g)return;c.i=k;
+c.s.forEach((row,r)=>row.forEach((p,j)=>{const s={c,x:c.x+12+j*SW,y:c.y+64+r*SH,p,r,j};S.push(s);if(!p)return;const ad='ABCDEFGH'[i]+(k+1)+'-'+(r+1)+'-'+(j+1);
+Object.assign(p,{x:s.x,y:s.y,d,c,addr:ad,k:(p.name+' '+p.sub+' '+d.n+' '+c.n+' '+ad).toLowerCase().replace(/ё/g,'е')});P.push(p);byId.set(p.id,p)}))})});
+if(W)setHome()}
+// Фото: обрезка по центру до 3:4 и сжатие, чтобы десятки фото не нагружали память
+function setPhoto(p,f){if(!f||!f.type.startsWith('image/'))return;const r=new FileReader;r.onload=()=>{const im=new Image;im.onload=()=>{const c=document.createElement('canvas');c.width=162;c.height=216;const x=c.getContext('2d'),k=Math.max(162/im.width,216/im.height),w=im.width*k,h=im.height*k;x.fillStyle='#fff';x.fillRect(0,0,162,216);x.drawImage(im,(162-w)/2,(216-h)/2,w,h);p.img=c;p.photo=c.toDataURL('image/jpeg',.85);if(sel===p)renderCard();req()};im.src=r.result};r.readAsDataURL(f)}
+function mod(c,f){const ox=c.x,oy=c.y;f();layout();cam.x+=c.x-ox;cam.y+=c.y-oy;fly=null;renderCard();renderCart()}
+function toast(m){const t=$('#hint');t.textContent=m;t.style.opacity=1;t.style.color='var(--tx)';clearTimeout(buy.t);buy.t=setTimeout(()=>t.style.opacity=0,1800)}
+function dec(p){const n=(cart[p.id]||0)-1;n<1?delete cart[p.id]:cart[p.id]=n;renderCart();if(sel===p)renderCard();toast(n<1?'Убрано из корзины: '+p.name:p.name+' · в корзине: '+n+' шт.')}
+function buy(p){const t=$('#hint');const n=cart[p.id]||0;if(p.stock<1)t.textContent='Нет в наличии';else if(n>=p.stock)t.textContent='В наличии только '+p.stock+' шт.';else{cart[p.id]=n+1;t.textContent='✓ '+p.name+' · в корзине: '+(n+1)+' шт.';renderCart();if(sel===p)renderCard()}t.style.opacity=1;t.style.color='var(--tx)';clearTimeout(buy.t);buy.t=setTimeout(()=>t.style.opacity=0,1800)}
+function renderEd(el){el.style.display='block';$('#cart').style.display='none';const b=(id,t,k='')=>`<button id='${id}' ${k}>${t}</button>`,c=selC;
+if(selS){const s=selS;el.innerHTML=`<b>Новое место · ${s.c.n}</b><div class='m'>Полка ${s.r+1}, место ${s.j+1}</div><div style='display:grid;gap:8px;margin-top:10px'><input class='in' id='nn' placeholder='Название'><input class='in' id='ne' placeholder='Эмодзи, например 🥛'><input class='in' id='np' type='number' placeholder='Цена, ₽'><input class='in' id='ns' type='number' placeholder='Остаток, шт.'><label class='m'>Фото (необязательно)<input class='in' id='nf' type='file' accept='image/*' style='width:100%;margin-top:3px'></label></div><div style='display:flex;gap:8px;margin-top:12px'>${b('ok','Поставить на полку',"class='g'")}${b('x','Отмена')}</div>`;
+$('#ok').onclick=()=>{const n=$('#nn').value.trim();if(!n)return;selS=null;const f=$('#nf').files[0];mod(s.c,()=>{const q=s.c.s[s.r][s.j]={id:nid++,name:esc(n),sub:'Классик',e:esc($('#ne').value.trim()||s.c.e),hue:hs(n)%360,price:Math.max(1,Math.round(+$('#np').value)||99),stock:$('#ns').value===''?10:Math.max(0,+$('#ns').value|0)};setPhoto(q,f)})};
+$('#x').onclick=()=>{selS=null;renderCard()};return}
+el.innerHTML=`<b>Стеллаж ${'ABCDEFGH'[depts.indexOf(c.d)]}${c.i+1}</b><div class='m'>${c.d.n} · ${c.cols}×${c.rows} мест</div><input class='in' id='cn' value='${c.n}' style='width:100%;margin:10px 0 6px'><input class='in' id='ce' value='${c.e}' style='width:100%'><div class='r'>Полки<span></span>${b('rm','−')}<b>${c.rows}</b>${b('rp','＋')}</div><div class='r'>Ширина<span></span>${b('cm','−')}<b>${c.cols}</b>${b('cp','＋')}</div><div style='display:flex;gap:8px;margin-top:10px'>${b('dl','Удалить стеллаж')}${b('x','Закрыть',"class='g'")}</div>`;
+$('#cn').oninput=e=>{c.n=e.target.value;req()};$('#ce').oninput=e=>{c.e=e.target.value;req()};
+$('#rp').onclick=()=>c.rows<8&&mod(c,()=>{c.rows++;c.s.push(Array(c.cols).fill(null))});
+$('#rm').onclick=()=>c.rows>1&&mod(c,()=>{c.s.pop().forEach(p=>p&&del(p));c.rows--});
+$('#cp').onclick=()=>c.cols<10&&mod(c,()=>{c.cols++;c.s.forEach(r=>r.push(null))});
+$('#cm').onclick=()=>c.cols>2&&mod(c,()=>{c.cols--;c.s.forEach(r=>{const p=r.pop();p&&del(p)})});
+$('#dl').onclick=()=>{selC=null;mod(c,()=>{c.s.flat().forEach(p=>p&&del(p));c.d.cabs.splice(c.d.cabs.indexOf(c),1)})};
+$('#x').onclick=()=>{selC=null;renderCard()}}
+let W,H,dpr,cam={x:0,y:0,z:1},home,minZ,fly=null,hov={},hl=null,adm=0,sel=null,cart={},run=0,last='';
+const rr=(x,y,w,h,r)=>{g.beginPath();g.roundRect(x,y,w,h,r)},req=()=>{if(!run){run=1;requestAnimationFrame(tick)}};
+const fitZ=(w,h,pd=1.12)=>Math.min(W/(w*pd),(H-110)/(h*pd));
+function resize(){dpr=devicePixelRatio||1;W=cv.clientWidth;H=cv.clientHeight;cv.width=W*dpr;cv.height=H*dpr;setHome();if(cam.z==1)cam={...home};req()}
+function flyTo(to,dur=900){fly={t0:performance.now(),dur,f:{...cam},to};req()}
+function fit(r,pd){const z=Math.min(4,fitZ(r.w,r.h,pd));flyTo({x:r.x+r.w/2,y:r.y+r.h/2-55/z,z})}
+function tick(t){run=0;if(fly){const u=Math.max(0,Math.min(1,(t-fly.t0)/fly.dur)),e=u<.5?4*u*u*u:1-Math.pow(-2*u+2,3)/2,f=fly.f,o=fly.to;cam.x=f.x+(o.x-f.x)*e;cam.y=f.y+(o.y-f.y)*e;cam.z=f.z*Math.pow(o.z/f.z,e);if(u==1)fly=null}
+draw(t);upd();if(fly||hl)req()}
+function draw(t){const s=getComputedStyle(document.documentElement),C=n=>s.getPropertyValue(n).trim(),fl=C('--fl'),tx=C('--tx'),z=cam.z;
+g.setTransform(dpr,0,0,dpr,0,0);g.globalAlpha=1;g.fillStyle=C('--bg');g.fillRect(0,0,W,H);g.translate(W/2,H/2);g.scale(z,z);g.translate(-cam.x,-cam.y);g.textBaseline='middle';
+const x0=cam.x-W/2/z,x1=cam.x+W/2/z,y0=cam.y-H/2/z,y1=cam.y+H/2/z,A=(a,b)=>Math.max(0,Math.min(1,(z-a)/(b-a))),aS=A(.2,.3),aB=A(.45,.7),aI=A(.8,1.1),aT=A(1.2,1.5),
+vis=(x,y,w,h)=>x<x1&&x+w>x0&&y<y1&&y+h>y0,al=a=>g.globalAlpha=a,circ=(x,y,r)=>{g.beginPath();g.arc(x,y,r,0,7)};
+g.fillStyle=fl;rr(-70,-70,WW+140,WH+140,90);g.fill();
+depts.forEach(d=>{if(!vis(d.x,d.y,d.w,d.h))return;rr(d.x,d.y,d.w,d.h,44);g.fillStyle=d.c;al(.2+.45*(1-aS));g.fill();al(1);
+g.textAlign='left';g.font='700 76px '+T;g.fillStyle=aS<.5?'#1b1f27':tx;g.fillText(d.e+' '+d.n,d.x+PAD,d.y+70);
+d.L.forEach(c=>{if(!vis(c.x,c.y,c.w,c.h))return;if(c.g){if(adm){g.setLineDash([18,14]);g.strokeStyle=tx;al(.5);g.lineWidth=5;rr(c.x,c.y+44,c.w,c.h-44,16);g.stroke();g.setLineDash([]);g.fillStyle=tx;g.textAlign='center';g.font='700 40px '+T;g.fillText('＋ стеллаж',c.x+c.w/2,c.y+c.h/2);al(1)}return}rr(c.x,c.y+44,c.w,c.h-44,16);g.fillStyle=fl;g.fill();g.strokeStyle=d.c;g.lineWidth=6;g.stroke();
+for(let j=0;j<c.rows;j++){rr(c.x+6,c.y+64+j*SH+82,c.w-12,26,6);g.fillStyle=d.c;al(.9);g.fill();al(1)}
+if(aS>0){const sw=Math.min(224,c.w);al(aS);rr(c.x+c.w/2-sw/2,c.y,sw,50,14);g.fillStyle=d.c;g.fill();g.fillStyle='#1b1f27';g.textAlign='center';g.font='700 25px '+T;g.fillText(c.e+' '+c.n,c.x+c.w/2,c.y+26,sw-24);al(1)}})});
+g.textAlign='center';
+if(aB>0)P.forEach(p=>{if(!vis(p.x,p.y,SW,SH))return;const o=p.stock?1:.28;
+rr(p.x+9,p.y+8,54,72,9);g.fillStyle='hsl('+p.hue+',62%,58%)';al(aB*o);g.fill();if(p.img){al(aB*o);g.save();rr(p.x+9,p.y+8,54,72,9);g.clip();g.drawImage(p.img,p.x+9,p.y+8,54,72);g.restore()}else{g.fillStyle='#fff';al(aB*o*.25);rr(p.x+9,p.y+8,54,22,9);g.fill()}
+if(aI>0&&!p.img){al(aI*o);g.font='32px '+T;g.fillStyle='#000';g.fillText(p.e,p.x+36,p.y+42)}
+if(aT>0){al(aT*o);g.fillStyle='#fff';rr(p.x+12,p.y+60,48,17,4);g.fill();g.fillStyle='#222';g.font='600 9.5px '+T;g.fillText(p.name,p.x+36,p.y+69,44);
+al(aT);const q=!adm&&cart[p.id]>0;g.fillStyle=q?'#2f9e44':'#fff';rr(p.x+5,p.y+86,62,18,4);g.fill();if(q){g.fillStyle='#1d7a30';rr(p.x+5,p.y+86,20,18,[4,0,0,4]);g.fill();g.fillStyle='#fff';g.font='700 15px '+T;g.fillText('−',p.x+15,p.y+95)}g.fillStyle=q?'#fff':p.stock?'#111':'#888';g.font='700 12px '+T;g.fillText(p.stock?p.price+' ₽':'нет',q?p.x+46:p.x+36,p.y+95.5,q?38:62)}
+al(1);
+if(adm&&aI>0){g.fillStyle='#000b';rr(p.x+9,p.y+1,54,13,6);g.fill();g.fillStyle='#fff';g.font='600 8.5px '+T;g.fillText(p.addr,p.x+36,p.y+8);
+g.fillStyle=p.stock?p.stock<8?'#fb8c00':'#43a047':'#e53935';circ(p.x+57,p.y+24,5);g.fill();g.strokeStyle='#fff';g.lineWidth=1.5;g.stroke()}
+if(!adm&&cart[p.id]){g.fillStyle='#e53935';circ(p.x+60,p.y+16,10);g.fill();g.fillStyle='#fff';g.font='700 12px '+T;g.fillText(cart[p.id],p.x+60,p.y+16.5)}
+if(hov.p===p&&z>=.9){g.strokeStyle=tx;g.lineWidth=2.5;al(.7);rr(p.x+4,p.y+3,64,SH-6,10);g.stroke();al(1)}});
+if(adm&&aI>0)S.forEach(s=>{if(s.p||!vis(s.x,s.y,SW,SH))return;g.setLineDash([6,5]);g.strokeStyle=tx;g.lineWidth=1.5;al(.4*aI);rr(s.x+9,s.y+8,54,72,9);g.stroke();g.setLineDash([]);g.fillStyle=tx;g.font='30px '+T;g.fillText('＋',s.x+36,s.y+44);al(1)});g.strokeStyle=C('--ac');if(sel){g.lineWidth=4;rr(sel.x+4,sel.y+3,64,SH-6,10);g.stroke()}if(adm&&selS){g.lineWidth=4;rr(selS.x+4,selS.y+3,64,SH-6,10);g.stroke()}if(adm&&selC){g.lineWidth=8;rr(selC.x-8,selC.y-8,selC.w+16,selC.h+16,22);g.stroke()}const hv=z<.45?hov.d&&[hov.d.x,hov.d.y,hov.d.w,hov.d.h]:z<.9?hov.c&&[hov.c.x,hov.c.y,hov.c.w,hov.c.h]:0;if(hv){g.strokeStyle=tx;g.lineWidth=8;al(.5);rr(hv[0],hv[1],hv[2],hv[3],20);g.stroke();al(1)}
+if(hl&&t<hl.until){const k=.5+.5*Math.sin(t/180);hl.list.forEach(p=>{if(!vis(p.x,p.y,SW,SH))return;circ(p.x+36,p.y+44,Math.max(46,16/z)*(.85+.25*k));g.fillStyle='#ff9800';al(.18+.15*k);g.fill();al(1);g.strokeStyle='#ff9800';g.lineWidth=Math.max(4,2.5/z);g.stroke()})}else hl=null}
+function upd(){const x=cam.x,y=cam.y,d=depts.find(d=>x>d.x&&x<d.x+d.w&&y>d.y&&y<d.y+d.h),c=d&&d.L.find(c=>x>c.x&&x<c.x+c.w&&y>c.y&&y<c.y+c.h);let s='🏬 Магазин';
+if(d&&cam.z>.3)s+=' › '+d.e+' '+d.n;if(c&&!c.g&&cam.z>.9)s+=' › '+c.e+' '+c.n;s+=' · ×'+(cam.z/home.z).toFixed(1);
+if(adm)s+=` · SKU ${P.length} · нет: ${P.filter(p=>!p.stock).length} · мало: ${P.filter(p=>p.stock&&p.stock<8).length}`;if(s!=last){$('#crumb').textContent=s;last=s}
+const k=Math.min(440/(WW+140),262/(WH+140)),st=getComputedStyle(document.documentElement).getPropertyValue('--tx').trim();mg.setTransform(1,0,0,1,0,0);mg.clearRect(0,0,440,262);mg.scale(k,k);mg.translate(70,70);
+depts.forEach(d=>{mg.fillStyle=d.c;mg.fillRect(d.x,d.y,d.w,d.h)});mg.strokeStyle=st;mg.lineWidth=3/k;mg.strokeRect(cam.x-W/2/cam.z,cam.y-H/2/cam.z,W/cam.z,H/cam.z)}
+function hit(sx,sy){const x=(sx-W/2)/cam.z+cam.x,y=(sy-H/2)/cam.z+cam.y,r={};r.d=depts.find(d=>x>d.x&&x<d.x+d.w&&y>d.y&&y<d.y+d.h);if(!r.d)return r;
+r.c=r.d.L.find(c=>x>c.x&&x<c.x+c.w&&y>c.y&&y<c.y+c.h);if(r.c&&cam.z>=.45){r.s=S.find(s=>s.c===r.c&&x>s.x+4&&x<s.x+SW-4&&y>s.y&&y<s.y+SH-4);r.p=r.s&&r.s.p}return r}
+function zoomAt(sx,sy,f){fly=null;const z=Math.max(minZ,Math.min(4,cam.z*f)),x=(sx-W/2)/cam.z+cam.x,y=(sy-H/2)/cam.z+cam.y;cam.z=z;cam.x=x-(sx-W/2)/z;cam.y=y-(sy-H/2)/z;req()}
+function click(sx,sy){const h=hit(sx,sy);if(!h.d)return;if(cam.z<.45)return fit({x:h.d.x,y:h.d.y,w:h.d.w,h:h.d.h});const c=h.c,z=cam.z,y=(sy-H/2)/z+cam.y;if(!c)return;
+if(adm&&c.g){const n={n:'Новый стеллаж',e:'📦',cols:4,rows:3,s:mk(3,4)};h.d.cabs.push(n);layout();selC=n;sel=selS=null;renderCard();return fit({x:n.x,y:n.y,w:n.w,h:n.h},1.02)}
+if(h.p&&z>=.9){if(!adm&&z>=1.4&&y>h.p.y+82&&y<h.p.y+106)return cart[h.p.id]&&(sx-W/2)/z+cam.x<h.p.x+25?dec(h.p):buy(h.p);return openCard(h.p)}
+if(adm&&h.s&&z>=.9){selS=h.s;sel=selC=null;return renderCard()}
+if(adm){selC=c;sel=selS=null;renderCard()}
+if(z<.9)fit({x:c.x,y:c.y,w:c.w,h:c.h},1.02)}
+function openCard(p){sel=p;selC=selS=null;const z=Math.max(cam.z,2.4);flyTo({x:p.x+36+(W>900?150:0)/z,y:p.y+SH/2-20/z,z});renderCard()}
+function renderCard(){const p=sel,el=$('#card');if(!p){if(adm&&(selC||selS))return renderEd(el);el.style.display='none';return}$('#cart').style.display='none';el.style.display='block';
+el.innerHTML=`<div style="font-size:64px;text-align:center;padding:14px;border-radius:12px;background:hsl(${p.hue},62%,58%)">${p.photo?`<img src="${p.photo}" style="height:150px;border-radius:8px;display:block;margin:auto">`:p.e}</div><h3 style="margin:12px 0 2px">${p.name}</h3><div class="m">${p.sub} · ${p.d.n} › ${p.c.n}</div>
+<div style="font:700 26px system-ui;margin:10px 0">${p.price} ₽</div><div class="m">Место: <b style="color:var(--tx)">${p.addr}</b> · остаток: ${p.stock} шт.</div>`+
+(adm?`<div style="display:flex;gap:6px;margin:12px 0;align-items:end"><label class="m">Цена<input class="in" id="ep" type="number" value="${p.price}"></label><label class="m">Остаток<input class="in" id="es" type="number" value="${p.stock}"></label><button id="sv">OK</button></div><div style="display:flex;gap:6px;margin:0 0 10px"><button id="ph">📷 Фото</button>${p.photo?'<button id="pd">Убрать фото</button>':''}</div><input type="file" id="pf" accept="image/*" hidden>`:'')+
+`<div style="display:flex;gap:8px;margin-top:12px">${adm?'<button id="rm">Убрать с полки</button>':`${cart[p.id]?'<button id="mn">−</button>':''}<button class="g" id="add" ${p.stock?'':'disabled'}>В корзину${cart[p.id]?' · '+cart[p.id]+' шт.':''}</button>`}<button id="cl">Закрыть</button></div>`;
+if(!adm){$('#add').onclick=()=>buy(p);if(cart[p.id])$('#mn').onclick=()=>dec(p)}$('#cl').onclick=()=>{sel=null;renderCard()};
+if(adm){$('#ph').onclick=()=>$('#pf').click();$('#pf').onchange=e=>setPhoto(p,e.target.files[0]);if(p.photo)$('#pd').onclick=()=>{p.img=p.photo=null;renderCard();req()}}if(adm)$('#rm').onclick=()=>{const s=S.find(s=>s.p===p);sel=null;mod(p.c,()=>{del(p);p.c.s[s.r][s.j]=null})};if(adm)$('#sv').onclick=()=>{p.price=Math.max(1,Math.round(+$('#ep').value)||p.price);p.stock=Math.max(0,+$('#es').value|0);renderCard();renderCart()}}
+function renderCart(){Object.keys(cart).forEach(i=>{const p=byId.get(+i);if(!p||p.stock<1||cart[i]<1)delete cart[i];else cart[i]=Math.min(cart[i],p.stock)});const it=Object.keys(cart).map(i=>byId.get(+i));let n=0,s=0;it.forEach(p=>{n+=cart[p.id];s+=cart[p.id]*p.price});$('#cartb').textContent=`Корзина · ${n} · ${s} ₽`;
+$('#cart').innerHTML='<b>Ваш заказ</b>'+(it.length?it.map(p=>`<div class="r" data-i="${p.id}">${p.e}<span>${p.name} <small>${p.sub}</small></span><button data-q="-1" data-i="${p.id}">−</button><b>${cart[p.id]}</b><button data-q="1" data-i="${p.id}">＋</button><button data-x="${p.id}">✕</button></div>`).join(''):'<p class="m">Пока пусто. Найдите товар на полке и нажмите на него.</p>')+`<p><b>Итого: ${s} ₽</b></p>`;req()}
+$('#cart').onclick=e=>{const x=e.target.closest('[data-x]'),q=e.target.closest('[data-q]'),r=e.target.closest('[data-i]');if(x){delete cart[x.dataset.x];renderCart()}else if(q){const p=byId.get(+q.dataset.i),n=(cart[p.id]||0)+(+q.dataset.q);if(n>p.stock)buy(p);else{n<1?delete cart[p.id]:cart[p.id]=n;renderCart()}}else if(r)openCard(byId.get(+r.dataset.i))};
+$('#cartb').onclick=()=>{const c=$('#cart');sel=null;$('#card').style.display='none';c.style.display=c.style.display=='block'?'none':'block'};
+// Поиск по индексу: название, бренд-линейка, отдел, стеллаж или адрес места
+const q=$('#q'),res=$('#res');let rl=[];
+q.oninput=()=>{const w=q.value.toLowerCase().replace(/ё/g,'е').split(/\s+/).filter(Boolean);rl=w.length?P.filter(p=>w.every(x=>p.k.includes(x))):[];res.style.display=rl.length?'block':'none';
+res.innerHTML=rl.slice(0,8).map((p,i)=>`<div data-i="${i}">${p.e}<span>${p.name} <small>${p.sub}</small></span><small>${p.addr}</small><b>${p.price} ₽</b></div>`).join('')+(rl.length>8?`<div class="m" data-i="all">…показать все ${rl.length} на карте</div>`:'')};
+res.onclick=e=>{const r=e.target.closest('[data-i]');if(!r)return;res.style.display='none';r.dataset.i=='all'?showAll():openCard(rl[r.dataset.i])};
+q.onkeydown=e=>{if(e.key=='Enter'&&rl.length){res.style.display='none';rl.length==1?openCard(rl[0]):showAll()}if(e.key=='Escape'){q.value='';res.style.display='none';hl=null}};
+function showAll(){hl={list:rl,until:performance.now()+9000};const a=Math.min(...rl.map(p=>p.x)),b=Math.min(...rl.map(p=>p.y)),c=Math.max(...rl.map(p=>p.x)),d=Math.max(...rl.map(p=>p.y));fit({x:a,y:b,w:c-a+SW,h:d-b+SH},1.3)}
+addEventListener('pointerdown',e=>{if(!e.target.closest('#top'))res.style.display='none'});
+depts.forEach(d=>{const b=document.createElement('button');b.textContent=d.e+' '+d.n;b.onclick=()=>fit({x:d.x,y:d.y,w:d.w,h:d.h});$('#chips').append(b)});
+$('#adm').onclick=e=>{adm^=1;e.target.classList.toggle('on',!!adm);last='';sel=selC=selS=null;$('#cartb').style.display=adm?'none':'';$('#cart').style.display='none';layout();renderCard();req()};
+let dr=null;const hint=$('#hint'),hide=()=>hint.style.opacity=0;
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);dr={x:e.clientX,y:e.clientY,cx:cam.x,cy:cam.y,m:0};fly=null;hide();cv.style.cursor='grabbing'};
+cv.onpointermove=e=>{if(dr){const dx=e.clientX-dr.x,dy=e.clientY-dr.y;if(Math.hypot(dx,dy)>4)dr.m=1;if(dr.m){cam.x=dr.cx-dx/cam.z;cam.y=dr.cy-dy/cam.z}}
+hov=hit(e.offsetX,e.offsetY);if(!dr)cv.style.cursor=hov.p&&cam.z>=.9||hov.d&&cam.z<.9?'pointer':'grab';req()};
+cv.onpointerup=e=>{if(dr&&!dr.m)click(e.offsetX,e.offsetY);dr=null;cv.style.cursor='grab'};
+cv.onwheel=e=>{e.preventDefault();hide();zoomAt(e.offsetX,e.offsetY,Math.exp(-e.deltaY*.0015))};
+mm.onpointerdown=e=>{const k=Math.min(440/(WW+140),262/(WH+140));flyTo({x:e.offsetX*2/k-70,y:e.offsetY*2/k-70,z:cam.z},600)};
+const zf=f=>flyTo({x:cam.x,y:cam.y,z:Math.max(minZ,Math.min(4,cam.z*f))},350);
+$('#zi').onclick=()=>zf(1.7);$('#zo').onclick=()=>zf(1/1.7);$('#zh').onclick=()=>flyTo(home,900);
+onkeydown=e=>{if(e.target.tagName=='INPUT')return;const s=90/cam.z,k=e.key;fly=null;
+if(k=='ArrowLeft'||k=='a')cam.x-=s;if(k=='ArrowRight'||k=='d')cam.x+=s;if(k=='ArrowUp'||k=='w')cam.y-=s;if(k=='ArrowDown'||k=='s')cam.y+=s;
+if(k=='+'||k=='=')zoomAt(W/2,H/2,1.2);if(k=='-')zoomAt(W/2,H/2,1/1.2);if(k=='Escape'){sel=selC=selS=null;renderCard();hl=null}req()};
+addEventListener('resize',resize);matchMedia('(prefers-color-scheme:dark)').onchange=req;cv.ondragover=e=>{if(adm){e.preventDefault();hov=hit(e.offsetX,e.offsetY);req()}};cv.ondrop=e=>{if(!adm)return;e.preventDefault();const h=hit(e.offsetX,e.offsetY);if(h.p)setPhoto(h.p,e.dataTransfer.files[0])};layout();resize();renderCart();
+</script></body></html>
